@@ -83,73 +83,27 @@ function loadFns(file, names, consts = []) {
   assert(decoded === original, 'base64 UTF-8 deve sobreviver ao ciclo salvar → ler, com acentos e travessão');
 }
 
-// ---------- 3 + 2) inferência de ano e parser do CSV real (index.html) ----------
+// ---------- 2) dados/sessoes.json: única fonte (planilha migrada em 03/12/2026) ----------
 {
-  const { parseCSV, parseNum, extractSessions } = loadFns('index.html', ['parseCSV', 'parseNum', 'extractSessions']);
+  const store = JSON.parse(readFileSync(path.join(root, 'dados/sessoes.json'), 'utf8'));
+  const ss = store.sessoes;
+  assert(Array.isArray(ss) && ss.length >= 79, 'sessoes.json deve ter ao menos as 79 sessões (77 da planilha + 2 do registrador)');
+  eq(ss[0].data, '2024-01-20', 'primeira sessão continua sendo 2024-01-20');
+  const d0816 = ss.find(s => s.data === '2025-08-16');
+  eq(d0816 && d0816.counts, [1, 3, 7, 5, 3, 16, 16, 18, 16, 13, 3, 2], 'sessão 2025-08-16 (última da planilha) preservada');
+  eq(d0816 && d0816.total, 103, 'total da sessão 2025-08-16 preservado');
+  const datas = ss.map(s => s.data);
+  eq(datas, [...datas].sort(), 'sessões em ordem cronológica');
+  eq(new Set(datas).size, datas.length, 'sem datas repetidas');
+  assert(ss.every(s => /^\d{4}-\d{2}-\d{2}$/.test(s.data) && Array.isArray(s.counts) && s.counts.length === 12), 'toda sessão tem data ISO e 12 contagens');
+  assert(ss.every(s => typeof s.media === 'number'), 'toda sessão tem média numérica');
+  assert(Array.isArray(store.marcos) && store.marcos.length >= 7, 'marcos migrados para o JSON');
+  const notas = ss.find(s => s.data === '2024-07-04');
+  assert(notas && notas.notas.includes('RECURVO OLÍMPICO'), 'notas da planilha migradas (2024-07-04)');
 
-  // parseNum: formato brasileiro
-  close(parseNum('6,24'), 6.24, 'parseNum decimal BR');
-  close(parseNum('1.234,5'), 1234.5, 'parseNum milhar+decimal BR');
-  assert(parseNum('Alvo sem anéis branco e preto') === null, 'parseNum deve retornar null para texto');
-
-  // inferência de ano isolada, replicando a lógica de extractSessions sobre datas sintéticas
-  function inferYears(dds) {
-    let year = 2024, prev = null;
-    const out = [];
-    for (const d of dds) {
-      const [dd, mm] = d.split('/').map(Number);
-      const key = mm * 100 + dd;
-      if (prev !== null && key < prev) year++;
-      prev = key;
-      out.push(`${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`);
-    }
-    return out;
-  }
-  eq(inferYears(['04/07', '01/08']), ['2024-07-04', '2024-08-01'], 'virada 04/07→01/08 continua no mesmo ano');
-  eq(inferYears(['21/12', '11/01']), ['2024-12-21', '2025-01-11'], 'virada 21/12→11/01 avança o ano');
-
-  // CSV real da planilha (gviz) — pode falhar sem rede; nesse caso o teste avisa mas não derruba a suíte
-  const CSV_URL = 'https://docs.google.com/spreadsheets/d/1tN0zsr7ifZIVH4AyCm3XfcRSPDwlFzhzy2LpmefPzpU/gviz/tq?tqx=out:csv&gid=0';
-  try {
-    const resp = await fetch(CSV_URL);
-    const csv = await resp.text();
-    const sessions = extractSessions(csv);
-    eq(sessions.length, 77, 'planilha real: 77 sessões');
-    eq(sessions[0].iso, '2024-01-20', 'planilha real: primeira sessão 2024-01-20');
-    const last = sessions[sessions.length - 1];
-    eq(last.iso, '2025-08-16', 'planilha real: última sessão 2025-08-16');
-    eq(last.total, 103, 'planilha real: total da última sessão');
-    eq(last.counts, [1, 3, 7, 5, 3, 16, 16, 18, 16, 13, 3, 2], 'planilha real: contagens da última sessão');
-
-    // formato "export" (sem aspas em todas as células) — simulado removendo aspas de campos sem vírgula
-    const csvExport = csv.replace(/"([^",\n]*)"/g, '$1');
-    const sessionsExport = extractSessions(csvExport);
-    assert(sessionsExport.length >= 70, 'parser deve funcionar também no formato CSV "export" (sem aspas em tudo)');
-  } catch (e) {
-    console.warn('AVISO: não foi possível buscar o CSV real da planilha agora (' + e.message + ') — pulando esse teste.');
-  }
-}
-
-// ---------- 4) fusão das duas fontes (index.html) ----------
-{
-  const { mergeSources } = loadFns('index.html', ['mergeSources']);
-  const sheet = [
-    { iso: '2025-08-16', total: 103, counts: Array(12).fill(0), avg: 6.24 },
-    { iso: '2025-07-05', total: 86, counts: Array(12).fill(0), avg: 5.02 },
-  ];
-  const json = [
-    { iso: '2025-08-16', total: 60, counts: Array(12).fill(0), avg: 7.0 }, // mesma data do sheet -> JSON deve vencer
-    { iso: '2026-01-10', total: 50, counts: Array(12).fill(0), avg: 6.5 },
-  ];
-  const merged = mergeSources(sheet, json);
-  eq(merged.map(s => s.iso), ['2025-07-05', '2025-08-16', '2026-01-10'], 'fusão deve ordenar cronologicamente');
-  const dup = merged.find(s => s.iso === '2025-08-16');
-  eq(dup.source, 'json', 'em data duplicada, o JSON deve ter precedência sobre a planilha');
-  close(dup.avg, 7.0, 'valor do JSON deve prevalecer na data duplicada');
-
-  // JSON ausente (404 -> lista vazia) não deve quebrar a fusão
-  const mergedNoJson = mergeSources(sheet, []);
-  eq(mergedNoJson.length, 2, 'fusão sem JSON deve manter só as sessões da planilha, sem erro');
+  const { normalizeJsonSession } = loadFns('index.html', ['normalizeJsonSession']);
+  eq(normalizeJsonSession({ data: '2024-07-04', total: 1, counts: [], media: 1, notas: 'a\nb' }).notes, ['a', 'b'], 'notas com várias linhas viram várias notas');
+  eq(normalizeJsonSession({ data: 'x', total: 1, counts: [], media: 1, notas: '' }).notes, [], 'nota vazia não vira nota');
 }
 
 // ---------- soma das contagens == total (invariante das sessões novas) ----------
