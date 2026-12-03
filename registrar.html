@@ -2,8 +2,16 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Registrar sessão — Archery Accuracy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arco">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <style>
 :root{color-scheme:light;
   --bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#b45309;
@@ -63,15 +71,51 @@ a{color:var(--accent)}
 .modal .toolbar{margin-top:14px;justify-content:flex-end}
 .tokstat{font-size:12px;margin:6px 0}
 .tokstat.set{color:var(--good)} .tokstat.unset{color:var(--muted)}
+button,.rchip,summary{touch-action:manipulation}
+#alvo{-webkit-touch-callout:none}
+details.cfg>summary{cursor:pointer;font-size:13px;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px}
+details.cfg>summary::-webkit-details-marker{display:none}
+details.cfg>summary::before{content:'▸';font-size:11px;transition:transform .15s}
+details.cfg[open]>summary::before{transform:rotate(90deg)}
+details.cfg[open]>summary{margin-bottom:10px}
+.pending{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:7px 10px;font-size:12.5px;margin:0 0 12px;display:none;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.pending.on{display:flex}
+.pending button{min-height:32px;padding:5px 10px;font-size:12px}
+/* lupa (aparece ao tocar no alvo com o dedo) */
+#loupe{position:fixed;width:132px;height:132px;border-radius:50%;overflow:hidden;border:3px solid #fff;box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 0 1px rgba(0,0,0,.2);pointer-events:none;z-index:40;display:none;background:#eef2f7}
+#loupe.on{display:block}
+#loupe svg{width:100%;height:100%;border-radius:0;background:transparent}
+#loupeScore{position:absolute;left:50%;bottom:7px;transform:translateX(-50%);background:rgba(15,23,42,.85);color:#fff;font-weight:800;font-size:15px;border-radius:10px;padding:0 9px;white-space:nowrap}
+/* barra inferior (celular) */
+#mbar{display:none}
+@media (max-width:700px),(pointer:coarse){
+  body{padding:8px 8px calc(118px + env(safe-area-inset-bottom))}
+  .card{padding:9px;border-radius:12px}
+  .sub,#status{display:none} /* a barra de baixo já mostra rodada e flecha */
+  h1{font-size:16px}
+  .desk-only{display:none!important}
+  #mbar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  #mStatus{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--muted);margin:0 2px 7px}
+  #mStatus b{color:var(--ink);font-size:17px}
+  #mStatus .cnt{font-size:22px;font-weight:800;color:var(--ink)}
+  #mStatus .cnt.full{color:var(--good)}
+  .mbtns{display:grid;grid-template-columns:1fr 1fr 0.8fr 1.6fr;gap:7px;max-width:760px;margin:0 auto}
+  .mbtns button{min-height:50px;font-size:14px;padding:6px 4px;border-radius:12px}
+  input,select,textarea{font-size:16px} /* evita zoom automático do iOS */
+}
 </style>
 </head>
 <body>
 <h1>📝 Registrar sessão <a href="index.html" style="font-size:12px;font-weight:400">← voltar ao dashboard</a>
   <button class="gear" id="btnGear" title="Configurar token do GitHub">⚙️</button>
 </h1>
-<div class="sub">Clique no alvo onde cada flecha acertou. Anel calculado automaticamente (regra oficial da linha incluída).</div>
+<div class="sub">Clique (ou toque) no alvo onde cada flecha acertou. Anel calculado automaticamente (regra oficial da linha incluída). Arraste uma flecha marcada para corrigir a posição.</div>
+
+<div class="pending" id="pendingBar"><span id="pendingTxt"></span><button id="btnSync">☁️ Enviar agora</button></div>
 
 <div class="card">
+  <details class="cfg" id="cfgDetails" open>
+  <summary id="cfgSummary">Configuração da sessão</summary>
   <div class="row">
     <div><label>Data do treino</label><input type="date" id="cfgDate"></div>
     <div><label>Flechas/rodada (padrão)</label><input type="number" id="cfgPer" value="5" min="1" max="12"></div>
@@ -84,6 +128,7 @@ a{color:var(--accent)}
     </div>
     <div id="photoBox" style="display:none"><label>Foto</label><input type="file" id="cfgPhoto" accept="image/*"></div>
   </div>
+  </details>
   <div class="hint" id="hint" style="display:none"></div>
 </div>
 
@@ -95,7 +140,7 @@ a{color:var(--accent)}
   <div class="rounds" id="roundChips"></div>
   <div class="navbtns">
     <button id="btnPrevRound">‹ Rodada anterior</button>
-    <button id="btnNextRound" class="primary">Próxima rodada ›</button>
+    <button id="btnNextRound" class="primary desk-only">Próxima rodada ›</button>
   </div>
   <div class="navbtns">
     <button id="btnFinish" class="accent">🏁 Finalizar sessão e voltar ao dashboard</button>
@@ -104,10 +149,10 @@ a{color:var(--accent)}
   <label class="toggle-row"><input type="checkbox" id="cfgShowAll"> ver todas as flechas da sessão</label>
 
   <div class="toolbar">
-    <button id="btnMiss">Fora do alvo (erro)</button>
+    <button id="btnMiss" class="desk-only">Fora do alvo (erro)</button>
     <button id="btnPlus1">＋1 nesta rodada</button>
-    <button id="btnUndo">↩ Desfazer última</button>
-    <button id="btnZoom">🔍 Zoom</button>
+    <button id="btnUndo" class="desk-only">↩ Desfazer última</button>
+    <button id="btnZoom" class="desk-only">🔍 Zoom</button>
   </div>
   <div class="grid2">
     <div>
@@ -157,6 +202,18 @@ a{color:var(--accent)}
     <button class="warn" id="btnClear">🗑 Limpar sessão</button>
   </div>
   <span class="ok" id="copyOk"></span>
+</div>
+
+<div id="loupe"><svg id="loupeSvg" viewBox="-20 -20 40 40" xmlns="http://www.w3.org/2000/svg"></svg><div id="loupeScore"></div></div>
+
+<div id="mbar">
+  <div id="mStatus"><span>Rodada <b id="mRound">1</b></span><span>flecha <span class="cnt" id="mCnt">0/5</span></span><span>média <b id="mAvg">—</b></span></div>
+  <div class="mbtns">
+    <button id="mMiss">Fora</button>
+    <button id="mUndo">↩ Desfazer</button>
+    <button id="mZoom">🔍</button>
+    <button id="mNext" class="primary">Próxima ›</button>
+  </div>
 </div>
 
 <div class="modalOverlay" id="gearModal">
@@ -248,8 +305,30 @@ function maybeAutoAdvance(){
 // ---- desenho do alvo ----
 const NS='http://www.w3.org/2000/svg';
 function el(t,attrs){const e=document.createElementNS(NS,t);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
+// Camadas: fundo (foto + anéis) só é redesenhado quando muda; marcadores a cada render.
+// A lupa reaproveita a mesma cena com <use href="#scene">.
+let bgKey=null;
+function ensureLayers(){
+  const svg=$('alvo');
+  if($('scene')) return;
+  svg.innerHTML='';
+  const scene=el('g',{id:'scene'});
+  scene.appendChild(el('g',{id:'layerBg'}));
+  scene.appendChild(el('g',{id:'layerMarks'}));
+  scene.appendChild(el('g',{id:'layerGhost'}));
+  svg.appendChild(scene);
+}
+function pxPerUnit(){ const m=$('alvo').getScreenCTM(); return m&&m.a>0?m.a:1; }
 function drawTarget(){
-  const svg=$('alvo'); svg.innerHTML='';
+  ensureLayers();
+  svg_setView();
+  const key=(S.photo?S.photo.length+':'+S.photo.slice(-40):'')+'|'+JSON.stringify(S.cal);
+  if(key!==bgKey){ bgKey=key; drawBackground($('layerBg')); }
+  drawMarks();
+}
+function svg_setView(){ $('alvo').setAttribute('viewBox', zoom?'-110 -110 220 220':'-220 -220 440 440'); }
+function drawBackground(svg){
+  svg.innerHTML='';
   const photoMode=S.photo&&S.cal;
   if(S.photo){
     const im=el('image',{href:S.photo,x:0,y:0});
@@ -273,18 +352,22 @@ function drawTarget(){
   svg.appendChild(el('circle',{cx:0,cy:0,r:R_X,fill:'none',stroke:photoMode?'rgba(255,80,150,.85)':'#334155','stroke-width':photoMode?1.2:0.7}));
   svg.appendChild(el('line',{x1:-4,y1:0,x2:4,y2:0,stroke:photoMode?'#ff50a0':'#334155','stroke-width':.8}));
   svg.appendChild(el('line',{x1:0,y1:-4,x2:0,y2:4,stroke:photoMode?'#ff50a0':'#334155','stroke-width':.8}));
-  // marcadores
+}
+function drawMarks(){
+  const svg=$('layerMarks'); svg.innerHTML='';
+  // no celular o marcador ganha um tamanho mínimo na tela (~6px de raio) para dar para ver e pegar
+  const k=Math.max(1,(6/pxPerUnit())/3.5);
   S.arrows.forEach((a,i)=>{
     if(a.cat===0&&a.x==null) return;
     const isActive=a.round===S.activeRound;
     const dim=!isActive&&!showAll;
     const g=el('g',{opacity:dim?0.28:1});
     if(isActive){ g.setAttribute('data-i',i); g.setAttribute('cursor','pointer'); }
-    g.appendChild(el('circle',{cx:a.x,cy:a.y,r:i===sel?5:3.5,fill:i===sel?'#0ea5e9':'#111827',stroke:'#fff','stroke-width':1.2}));
-    g.appendChild(el('text',{x:a.x,y:a.y+1.6,'text-anchor':'middle','font-size':4.5,fill:'#fff','font-weight':'700'})).textContent=numberInRound(i);
+    const r=(i===sel?5:3.5)*k;
+    g.appendChild(el('circle',{cx:a.x,cy:a.y,r,fill:i===sel?'#0ea5e9':'#111827',stroke:'#fff','stroke-width':1.2*k}));
+    g.appendChild(el('text',{x:a.x,y:a.y+1.6*k,'text-anchor':'middle','font-size':4.5*k,fill:'#fff','font-weight':'700'})).textContent=numberInRound(i);
     svg.appendChild(g);
   });
-  svg.setAttribute('viewBox', zoom?'-110 -110 220 220':'-220 -220 440 440');
 }
 
 // ---- interação ----
@@ -294,9 +377,77 @@ function svgPoint(ev){
   const p=pt.matrixTransform(svg.getScreenCTM().inverse());
   return {x:p.x,y:p.y};
 }
+
+// ---- toque: lupa, arraste e vibração ----
+const GRAB_PX=18;   // raio (px de tela) para "pegar" a flecha selecionada
+const MOVE_PX=6;    // abaixo disso, conta como toque e não como arraste
+const FINE_GAIN=0.5;// ao arrastar uma flecha com o dedo, ela anda metade do que o dedo anda (ajuste fino)
+const LOUPE_MAG=3;  // aumento da lupa
+let drag=null;
+
+const hapticLabel=(()=>{ // iOS não tem navigator.vibrate; no Safari 18+ o toque num <input switch> dá um "tique" háptico
+  const l=document.createElement('label'); l.style.display='none'; l.setAttribute('aria-hidden','true');
+  const c=document.createElement('input'); c.type='checkbox'; c.setAttribute('switch',''); c.tabIndex=-1;
+  l.appendChild(c); document.body.appendChild(l); return l;
+})();
+function haptic(pattern=8){
+  try{ if(navigator.vibrate){ navigator.vibrate(pattern); return; } hapticLabel.click(); }catch(e){}
+}
+function scoreLabel(cat){ return cat===0?'Fora':cat===11?'X':`${cat}`; }
+
+function showLoupe(clientX,clientY,p,cat){
+  const L=$('loupe'), size=132;
+  const half=(size/2)/(pxPerUnit()*LOUPE_MAG); // aumento em relação ao alvo como aparece na tela
+  const ls=$('loupeSvg');
+  if(!ls.firstChild){
+    ls.appendChild(el('use',{href:'#scene'}));
+    ls.appendChild(el('g',{id:'loupeCross'}));
+  }
+  ls.setAttribute('viewBox',`${p.x-half} ${p.y-half} ${2*half} ${2*half}`);
+  const c=$('loupeCross'); c.innerHTML='';
+  const u=half/12, w=half/60;
+  c.appendChild(el('line',{x1:p.x-u*2,y1:p.y,x2:p.x-u*0.5,y2:p.y,stroke:'#0ea5e9','stroke-width':w*2}));
+  c.appendChild(el('line',{x1:p.x+u*0.5,y1:p.y,x2:p.x+u*2,y2:p.y,stroke:'#0ea5e9','stroke-width':w*2}));
+  c.appendChild(el('line',{x1:p.x,y1:p.y-u*2,x2:p.x,y2:p.y-u*0.5,stroke:'#0ea5e9','stroke-width':w*2}));
+  c.appendChild(el('line',{x1:p.x,y1:p.y+u*0.5,x2:p.x,y2:p.y+u*2,stroke:'#0ea5e9','stroke-width':w*2}));
+  c.appendChild(el('circle',{cx:p.x,cy:p.y,r:S.diam/2,fill:'rgba(14,165,233,.35)',stroke:'#0ea5e9','stroke-width':w}));
+  // acima do dedo; se não couber, ao lado
+  let left=clientX-size/2, top=clientY-size-70;
+  if(top<8){ top=Math.max(8,clientY-size/2); left=clientX>innerWidth/2?clientX-size-60:clientX+60; }
+  left=Math.min(Math.max(6,left),innerWidth-size-6);
+  L.style.left=left+'px'; L.style.top=top+'px';
+  $('loupeScore').textContent=scoreLabel(cat);
+  L.classList.add('on');
+}
+function hideLoupe(){ $('loupe').classList.remove('on'); $('layerGhost').innerHTML=''; }
+function drawGhost(p){
+  const g=$('layerGhost'); g.innerHTML='';
+  const k=Math.max(1,(6/pxPerUnit())/3.5);
+  g.appendChild(el('circle',{cx:p.x,cy:p.y,r:4*k,fill:'rgba(14,165,233,.55)',stroke:'#fff','stroke-width':1.2*k}));
+}
+function dragPoint(ev){
+  const p=svgPoint(ev);
+  if(drag.mode==='grab'&&drag.moved){
+    const gain=drag.touch?FINE_GAIN:1;
+    return {x:drag.ax+(p.x-drag.p0.x)*gain, y:drag.ay+(p.y-drag.p0.y)*gain};
+  }
+  if(drag.mode==='grab') return {x:drag.ax,y:drag.ay};
+  return p;
+}
+function updateDrag(ev){
+  if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)>MOVE_PX) drag.moved=true;
+  const p=dragPoint(ev);
+  const cat=classify(p.x,p.y,S.diam);
+  if(drag.cat!=null&&cat!==drag.cat) haptic(6); // cruzou uma linha de anel
+  drag.cat=cat;
+  if(drag.mode==='grab'){
+    if(drag.moved){ const a=S.arrows[drag.i]; a.x=p.x; a.y=p.y; a.cat=cat; drawMarks(); }
+  } else if(!drag.touch) drawGhost(p); // no toque, quem mostra o ponto é a mira da lupa
+  if(drag.touch) showLoupe(ev.clientX,ev.clientY,p,cat);
+}
+
 $('alvo').addEventListener('pointerdown',ev=>{
-  const g=ev.target.closest('g[data-i]');
-  if(g){ sel=+g.dataset.i; render(); return; }
+  if(ev.button>0) return;
   const p=svgPoint(ev);
   if(calStep==='center'){ S._c=p; calStep='edge'; setHint('Agora clique na <b>borda externa do alvo</b> (limite do branco de fora) na foto.'); return; }
   if(calStep==='edge'){
@@ -308,17 +459,73 @@ $('alvo').addEventListener('pointerdown',ev=>{
     calStep=null; setHint('Calibrado! Agora clique nas flechas em cima da foto. Confira se os anéis rosa batem com o alvo; se não, recarregue a foto.');
     render(); return;
   }
+  ev.preventDefault();
+  keepAwake();
+  const touch=ev.pointerType!=='mouse';
+  // pegou uma flecha da rodada? (marcador tocado ou perto da flecha selecionada)
+  let i=-1;
+  const g=ev.target.closest&&ev.target.closest('g[data-i]');
+  if(g) i=+g.dataset.i;
+  if(i<0&&sel>=0&&S.arrows[sel]&&S.arrows[sel].x!=null&&S.arrows[sel].round===S.activeRound){
+    const a=S.arrows[sel];
+    if(Math.hypot(a.x-p.x,a.y-p.y)*pxPerUnit()<=GRAB_PX) i=sel;
+  }
+  drag={mode:i>=0?'grab':'place',i,touch,pid:ev.pointerId,sx:ev.clientX,sy:ev.clientY,p0:p,moved:false,cat:null};
+  if(i>=0){ drag.ax=S.arrows[i].x; drag.ay=S.arrows[i].y; }
+  try{ $('alvo').setPointerCapture(ev.pointerId); }catch(e){}
+  updateDrag(ev);
+});
+$('alvo').addEventListener('pointermove',ev=>{
+  if(!drag||ev.pointerId!==drag.pid) return;
+  ev.preventDefault();
+  updateDrag(ev);
+});
+$('alvo').addEventListener('pointerup',ev=>{
+  if(!drag||ev.pointerId!==drag.pid) return;
+  const d=drag; drag=null;
+  hideLoupe();
+  if(d.mode==='grab'){
+    sel=d.i;
+    if(d.moved){
+      const a=S.arrows[d.i];
+      if(a.cat===0){ a.x=null; a.y=null; toast('Flecha arrastada para fora do alvo — registrada como Fora.'); }
+      haptic(12);
+    }
+    render(); return;
+  }
+  const p=svgPoint(ev);
   addArrow(p.x,p.y);
+});
+$('alvo').addEventListener('pointercancel',ev=>{
+  if(!drag||ev.pointerId!==drag.pid) return;
+  const d=drag; drag=null;
+  if(d.mode==='grab'&&d.moved){ const a=S.arrows[d.i]; a.x=d.ax; a.y=d.ay; a.cat=classify(a.x,a.y,S.diam); }
+  hideLoupe(); render();
 });
 function addArrow(x,y){
   let cat=(x==null)?0:classify(x,y,S.diam);
   if(cat===0&&x!=null){ x=null; y=null; toast('Fora do alvo registrado.'); } // clique fora dos anéis = erro, sem coordenada
   S.arrows.push({x,y,cat,round:S.activeRound});
   sel=S.arrows.length-1;
+  const before=S.activeRound;
   maybeAutoAdvance();
+  haptic(S.activeRound!==before?[25,60,25]:15); // rodada completa = vibração dupla
   render();
 }
+
+// ---- tela sempre acesa durante a sessão ----
+let wakeLock=null;
+async function keepAwake(){
+  if(!('wakeLock' in navigator)||wakeLock||document.visibilityState!=='visible') return;
+  try{ wakeLock=await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release',()=>{wakeLock=null;}); }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&S.arrows.length) keepAwake(); });
+
 $('btnMiss').onclick=()=>addArrow(null,null);
+$('mMiss').onclick=()=>{ keepAwake(); addArrow(null,null); };
+$('mUndo').onclick=()=>$('btnUndo').click();
+$('mZoom').onclick=()=>$('btnZoom').click();
+$('mNext').onclick=()=>{ keepAwake(); nextRound(); };
 $('btnPlus1').onclick=()=>{ S.roundLimits[S.activeRound]=roundLimit(S.activeRound)+1; render(); };
 $('btnNextRound').onclick=nextRound;
 $('btnPrevRound').onclick=prevRound;
@@ -372,6 +579,14 @@ function render(){
   const avg=n?S.arrows.reduce((s,a)=>s+a.cat,0)/n:null;
   $('tTotal').textContent=n;
   $('tAvg').textContent=avg==null?'—':avg.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  // barra do celular
+  $('mRound').textContent=`${S.activeRound}/${mr}`;
+  $('mCnt').textContent=`${cnt}/${lim}`;
+  $('mCnt').classList.toggle('full',cnt>=lim);
+  $('mAvg').textContent=avg==null?'—':avg.toLocaleString('pt-BR',{maximumFractionDigits:1});
+  $('mZoom').textContent=zoom?'🔍−':'🔍+';
+  $('btnZoom').textContent=zoom?'🔍 Tirar zoom':'🔍 Zoom';
+  $('cfgSummary').textContent=`Sessão ${dateFmt} · ${S.per} flechas/rodada · Ø ${String(S.diam).replace('.',',')} mm · ${S.photo?'foto':'alvo digital'}`;
   const hits=S.arrows.filter(a=>a.x!=null);
   if(hits.length>=3){
     const mx=hits.reduce((s,a)=>s+a.x,0)/hits.length, my=hits.reduce((s,a)=>s+a.y,0)/hits.length;
@@ -504,34 +719,92 @@ function setSaveBusy(b){ $('btnSave').disabled=b; $('btnSave').textContent=b?'�
 
 let savedKey=null;
 function sessionKey(){ return JSON.stringify([S.date,S.diam,S.arrows.map(a=>[a.x,a.y,a.cat,a.round]),($('notesInput').value||'').trim()]); }
-// devolve 'saved' | 'cancel' | 'notoken' | 'error'
+
+// ---- fila offline: sessões que não puderam ser enviadas por falta de internet ----
+const QKEY='arrowreg_pending';
+function getQueue(){ try{ const q=JSON.parse(localStorage.getItem(QKEY)||'[]'); return Array.isArray(q)?q:[]; }catch(e){ return []; } }
+function setQueue(q){ try{ q.length?localStorage.setItem(QKEY,JSON.stringify(q)):localStorage.removeItem(QKEY); }catch(e){} renderPending(); }
+function enqueueSession(sessao){
+  const q=getQueue().filter(s=>!(s.data===sessao.data&&s.criadoEm===sessao.criadoEm));
+  q.push(sessao); setQueue(q);
+}
+function isNetworkError(e){ return !navigator.onLine || e instanceof TypeError; }
+function renderPending(){
+  const q=getQueue();
+  $('pendingBar').classList.toggle('on',q.length>0);
+  if(q.length) $('pendingTxt').textContent=q.length===1
+    ?`⏳ 1 sessão (${q[0].data.split('-').reverse().join('/')}) aguardando internet para ir ao GitHub.`
+    :`⏳ ${q.length} sessões aguardando internet para ir ao GitHub.`;
+}
+// envia uma sessão: lê o arquivo, pergunta em caso de data repetida, grava. Devolve 'saved' | 'cancel'.
+async function pushSession(token,novaSessao){
+  const {json,sha}=await ghReadSessoes(token);
+  const dup=json.sessoes.some(s=>s.data===novaSessao.data);
+  let mode='replace';
+  if(dup){
+    const choice=await askDuplicateChoice(novaSessao.data);
+    if(choice==='cancel') return 'cancel';
+    mode=choice;
+  }
+  applySessionToStore(json,novaSessao,mode);
+  await ghWriteSessoes(token,json,sha,novaSessao);
+  return 'saved';
+}
+let syncing=false;
+async function syncQueue(){
+  if(syncing||!navigator.onLine) return;
+  const token=getToken(); if(!token) return;
+  let q=getQueue(); if(!q.length) return;
+  syncing=true; $('btnSync').disabled=true;
+  let sent=0;
+  try{
+    while(q.length){
+      const r=await pushSession(token,q[0]);
+      q=getQueue().slice(1); setQueue(q); // 'saved' ou 'cancel' (você escolheu descartar): sai da fila
+      if(r==='saved') sent++;
+    }
+    if(sent) toast(`☁️ ${sent===1?'Sessão pendente enviada':sent+' sessões pendentes enviadas'} ao GitHub.`,4000);
+  }catch(e){
+    if(!isNetworkError(e)) showSaveMsg(`❌ Não consegui enviar a sessão pendente: ${e.message}. Ela continua na fila.`,'err');
+  }finally{ syncing=false; $('btnSync').disabled=false; }
+}
+$('btnSync').onclick=()=>{ if(!navigator.onLine){ toast('Ainda sem internet.'); return; } if(!getToken()){ openGear(); return; } syncQueue(); };
+window.addEventListener('online',()=>syncQueue());
+
+// devolve 'saved' | 'queued' | 'cancel' | 'notoken' | 'error'
 async function saveSession(){
   if(!S.arrows.length){ showSaveMsg('Marque ao menos uma flecha antes de salvar.','err'); return 'error'; }
   const token=getToken();
   if(!token){ showSaveMsg('Nenhum token configurado. Clique na engrenagem ⚙️ para colar seu token do GitHub.','err'); openGear(); return 'notoken'; }
   const novaSessao=buildSessionPayload();
   const key=sessionKey();
+  const queueIt=()=>{
+    enqueueSession(novaSessao); savedKey=key;
+    showSaveMsg('📶 Sem internet: a sessão ficou guardada neste aparelho e será enviada sozinha quando a conexão voltar (com o registrador aberto).','ok');
+    return 'queued';
+  };
+  if(!navigator.onLine) return queueIt();
   setSaveBusy(true); showSaveMsg('','ok');
   try{
-    const {json,sha}=await ghReadSessoes(token);
-    const dup=json.sessoes.some(s=>s.data===novaSessao.data);
-    let mode='replace';
-    if(dup){
-      const choice=await askDuplicateChoice(novaSessao.data);
-      if(choice==='cancel') return 'cancel';
-      mode=choice;
-    }
-    applySessionToStore(json,novaSessao,mode);
-    await ghWriteSessoes(token,json,sha,novaSessao);
+    const r=await pushSession(token,novaSessao);
+    if(r==='cancel') return 'cancel';
     savedKey=key;
     showSaveMsg('✅ Sessão salva no GitHub! O dashboard já vai mostrar ela na próxima carga.','ok');
     return 'saved';
   }catch(e){
+    if(isNetworkError(e)) return queueIt();
     showSaveMsg(`❌ Não consegui salvar no GitHub: ${e.message}. A sessão continua guardada aqui no navegador — use "Baixar JSON" ou "Copiar contagens" como alternativa enquanto isso.`,'err');
     return 'error';
   }finally{ setSaveBusy(false); }
 }
 $('btnSave').onclick=saveSession;
+function resetSession(){
+  try{ localStorage.removeItem('arrowreg_session'); }catch(e){}
+  S={...S,date:new Date().toISOString().slice(0,10),arrows:[],roundLimits:{},activeRound:1,notes:''};
+  sel=-1; savedKey=null;
+  $('cfgDate').value=S.date; $('notesInput').value='';
+  render();
+}
 function goDashboard(clearDraft){
   leaving=true;
   if(clearDraft){ try{localStorage.removeItem('arrowreg_session');}catch(e){} }
@@ -544,6 +817,7 @@ $('btnFinish').onclick=async()=>{
   const r=await saveSession();
   $('btnFinish').disabled=false;
   if(r==='saved'){ toast('Sessão salva! Indo para o dashboard…'); setTimeout(()=>goDashboard(true),900); }
+  else if(r==='queued'){ resetSession(); toast('Sessão guardada na fila — vai para o GitHub quando a internet voltar.',5000); window.scrollTo({top:0,behavior:'smooth'}); }
   else if(r==='error' && confirm('Não consegui salvar a sessão no GitHub. Sair mesmo assim? O rascunho continua guardado neste navegador.')) goDashboard(false);
 };
 
@@ -568,6 +842,7 @@ $('tokSave').onclick=()=>{
   updateTokStat();
   showSaveMsg('Token salvo. Já pode tentar salvar a sessão.','ok');
   $('gearModal').classList.remove('on');
+  syncQueue();
 };
 $('tokRemove').onclick=()=>{
   try{ localStorage.removeItem('arrowreg_gh_token'); }catch(e){}
@@ -579,7 +854,13 @@ restore();
 $('cfgDate').value=S.date; $('cfgPer').value=S.per; $('cfgDiam').value=S.diam;
 $('cfgAutoAdvance').checked=autoAdvance; $('cfgShowAll').checked=showAll;
 $('notesInput').value=S.notes||'';
+// no celular a configuração começa recolhida, para o alvo aparecer logo
+if(matchMedia('(max-width:700px),(pointer:coarse)').matches) $('cfgDetails').open=false;
 render();
+renderPending();
+syncQueue();
+addEventListener('resize',()=>drawMarks()); // tamanho mínimo dos marcadores depende da largura da tela
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>

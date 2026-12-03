@@ -1,0 +1,20 @@
+{
+  "name": "Arco — Registrar sessão",
+  "short_name": "Arco",
+  "description": "Registro de treinos de tiro com arco: marcar flechas no alvo e acompanhar a evolução.",
+  "lang": "pt-BR",
+  "start_url": "./registrar.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Dashboard", "url": "./index.html" }
+  ]
+}
